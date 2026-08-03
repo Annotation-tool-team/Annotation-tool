@@ -1,12 +1,12 @@
-# Backend FastAPI
+# FastAPI Backend
 
-Installation :
+Installation:
 
 ```powershell
 ..\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ..\.venv\Scripts\uvicorn app:app --reload --port 8000
 ```
 
-L'API est disponible sous `http://localhost:8000/api/v1` et la documentation interactive sous `http://localhost:8000/api/v1/docs`.
+The API is available at `http://localhost:8000/api/v1`, and the interactive documentation is available at `http://localhost:8000/api/v1/docs`.
 
-Les données SQLite, images téléversées et exports sont stockés dans `backend/data/` (ignoré par Git).
+SQLite data, uploaded images, and exports are stored in `backend/data/` (ignored by Git).
