@@ -1,5 +1,3 @@
-"""Point d'entrée FastAPI : la logique est répartie dans le paquet `api`."""
-
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
