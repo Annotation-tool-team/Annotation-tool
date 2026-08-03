@@ -17,13 +17,13 @@ def complete_export(job_id: str) -> None:
         exported = []
         for image in con.execute("SELECT * FROM images WHERE project_id = ?", (job["project_id"],)):
             annotations = []
-            for ann in con.execute("SELECT a.*, c.name class_name FROM annotations a JOIN classes c ON a.class_id = c.id WHERE a.image_id = ?", (image["id"],)):
+            for ann in con.execute("SELECT a.*, c.name class_name, c.method class_method FROM annotations a JOIN classes c ON a.class_id = c.id WHERE a.image_id = ?", (image["id"],)):
                 attrs = []
                 for value in json.loads(ann["attributes_json"]):
                     attr = one(con, "SELECT * FROM attributes WHERE id = ?", (value["attributeId"],), "Attribute")
                     attrs.append({"name": attr["name"], "value": value["value"]})
                 box = json.loads(ann["bbox_json"])
-                annotations.append({"class": ann["class_name"], "bbox": [box["x"], box["y"], box["width"], box["height"]], "attributes": attrs})
+                annotations.append({"class": ann["class_name"], "method": ann["class_method"], "bbox": [box["x"], box["y"], box["width"], box["height"]], "attributes": attrs})
             exported.append({"image": f"/uploads/{image['filename']}", "width": image["width"], "height": image["height"], "annotations": annotations})
         (EXPORT_DIR / f"{job_id}.json").write_text(json.dumps(exported, indent=2), encoding="utf-8")
         con.execute("UPDATE jobs SET status = 'completed' WHERE id = ?", (job_id,))
