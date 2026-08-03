@@ -1,0 +1,68 @@
+import json
+
+from fastapi import APIRouter, BackgroundTasks
+
+from ..config import EXPORT_DIR
+from ..database import db
+from ..helpers import now, one, uid
+from ..schemas import Job, TrainingRun
+
+router = APIRouter()
+
+
+def complete_export(job_id: str) -> None:
+    with db() as con:
+        con.execute("UPDATE jobs SET status = 'running' WHERE id = ?", (job_id,))
+        job = one(con, "SELECT * FROM jobs WHERE id = ?", (job_id,), "Job")
+        exported = []
+        for image in con.execute("SELECT * FROM images WHERE project_id = ?", (job["project_id"],)):
+            annotations = []
+            for ann in con.execute("SELECT a.*, c.name class_name FROM annotations a JOIN classes c ON a.class_id = c.id WHERE a.image_id = ?", (image["id"],)):
+                attrs = []
+                for value in json.loads(ann["attributes_json"]):
+                    attr = one(con, "SELECT * FROM attributes WHERE id = ?", (value["attributeId"],), "Attribute")
+                    attrs.append({"name": attr["name"], "value": value["value"]})
+                box = json.loads(ann["bbox_json"])
+                annotations.append({"class": ann["class_name"], "bbox": [box["x"], box["y"], box["width"], box["height"]], "attributes": attrs})
+            exported.append({"image": f"/uploads/{image['filename']}", "width": image["width"], "height": image["height"], "annotations": annotations})
+        (EXPORT_DIR / f"{job_id}.json").write_text(json.dumps(exported, indent=2), encoding="utf-8")
+        con.execute("UPDATE jobs SET status = 'completed' WHERE id = ?", (job_id,))
+
+
+@router.post("/projects/{project_id}/export", response_model=Job, status_code=202, tags=["export"])
+def export_project(project_id: str, background_tasks: BackgroundTasks):
+    job = Job(id=uid(), status="queued")
+    with db() as con:
+        one(con, "SELECT * FROM projects WHERE id = ?", (project_id,), "Project")
+        con.execute("INSERT INTO jobs VALUES (?, ?, ?, ?, ?)", (job.id, project_id, "export", job.status, now()))
+    background_tasks.add_task(complete_export, job.id)
+    return job
+
+
+def complete_training(job_id: str) -> None:
+    with db() as con:
+        con.execute("UPDATE jobs SET status = 'completed' WHERE id = ?", (job_id,))
+
+
+@router.post("/projects/{project_id}/trainings", response_model=TrainingRun, status_code=202, tags=["training"])
+def start_training(project_id: str, background_tasks: BackgroundTasks):
+    result = TrainingRun(id=uid(), project_id=project_id, status="queued", created_at=now())
+    with db() as con:
+        one(con, "SELECT * FROM projects WHERE id = ?", (project_id,), "Project")
+        con.execute("INSERT INTO jobs VALUES (?, ?, ?, ?, ?)", (result.id, project_id, "training", result.status, result.created_at))
+    background_tasks.add_task(complete_training, result.id)
+    return result
+
+
+@router.get("/projects/{project_id}/trainings", response_model=list[TrainingRun], tags=["training"])
+def list_trainings(project_id: str):
+    with db() as con:
+        one(con, "SELECT * FROM projects WHERE id = ?", (project_id,), "Project")
+        return [TrainingRun(id=r["id"], project_id=r["project_id"], status=r["status"], created_at=r["created_at"]) for r in con.execute("SELECT * FROM jobs WHERE project_id = ? AND kind = 'training' ORDER BY created_at DESC", (project_id,))]
+
+
+@router.get("/trainings/{training_id}", response_model=TrainingRun, tags=["training"])
+def get_training(training_id: str):
+    with db() as con:
+        r = one(con, "SELECT * FROM jobs WHERE id = ? AND kind = 'training'", (training_id,), "Training run")
+        return TrainingRun(id=r["id"], project_id=r["project_id"], status=r["status"], created_at=r["created_at"])
