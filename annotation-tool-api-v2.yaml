@@ -633,6 +633,9 @@ components:
             properties:
               class:
                 type: string
+              method:
+                $ref: "#/components/schemas/Method"
+                description: Extraction method associated with the annotation class
               bbox:
                 type: array
                 items:
