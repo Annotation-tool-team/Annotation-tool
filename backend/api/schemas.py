@@ -4,7 +4,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class APIModel(BaseModel):
-    model_config = ConfigDict(populate_by_name=True)
+    model_config = ConfigDict(populate_by_name=True, populate_by_alias=True)
 
 
 class ProjectCreate(APIModel):
@@ -45,7 +45,7 @@ class AttributeCreate(APIModel):
 
 class Attribute(AttributeCreate):
     id: str
-    project_id: str = Field(serialization_alias="projectId")
+    project_id: str = Field(alias="projectId", serialization_alias="projectId")
 
 
 class BBox(APIModel):
@@ -56,26 +56,27 @@ class BBox(APIModel):
 
 
 class AttributeValue(APIModel):
-    attribute_id: str = Field(serialization_alias="attributeId")
+    attribute_id: str = Field(
+        alias="attributeId", serialization_alias="attributeId")
     value: str
 
 
 class AnnotationCreate(APIModel):
-    class_id: str = Field(serialization_alias="classId")
+    class_id: str = Field(alias="classId", serialization_alias="classId")
     bbox: BBox
     attributes: list[AttributeValue] = Field(default_factory=list)
 
 
 class Annotation(AnnotationCreate):
     id: str
-    image_id: str = Field(serialization_alias="imageId")
-    created_by: str = Field(serialization_alias="createdBy")
-    created_at: str = Field(serialization_alias="createdAt")
+    image_id: str = Field(alias="imageId", serialization_alias="imageId")
+    created_by: str = Field(alias="createdBy", serialization_alias="createdBy")
+    created_at: str = Field(alias="createdAt", serialization_alias="createdAt")
 
 
 class Image(APIModel):
     id: str
-    project_id: str = Field(serialization_alias="projectId")
+    project_id: str = Field(alias="projectId", serialization_alias="projectId")
     url: str
     width: int
     height: int
@@ -97,5 +98,5 @@ class Job(APIModel):
 
 
 class TrainingRun(Job):
-    project_id: str = Field(serialization_alias="projectId")
-    created_at: str = Field(serialization_alias="createdAt")
+    project_id: str = Field(alias="projectId", serialization_alias="projectId")
+    created_at: str = Field(alias="createdAt", serialization_alias="createdAt")
