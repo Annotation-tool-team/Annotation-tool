@@ -7,43 +7,6 @@ import zipfile
 from pathlib import Path
 
 
-def sanitize_label_file(label_path: Path, max_class_id: int):
-    if not label_path.exists():
-        return False
-
-    lines = label_path.read_text(encoding="utf-8").strip().splitlines()
-    cleaned_lines = []
-    changed = False
-
-    for line in lines:
-        if not line.strip():
-            continue
-        parts = line.strip().split()
-        if len(parts) < 5:
-            continue
-        try:
-            class_id = int(float(parts[0]))
-        except ValueError:
-            continue
-
-        if class_id < 0:
-            class_id = 0
-            changed = True
-        elif class_id > max_class_id:
-            class_id = max_class_id
-            changed = True
-
-        parts[0] = str(class_id)
-        cleaned_lines.append(" ".join(parts))
-
-    if cleaned_lines:
-        label_path.write_text("\n".join(cleaned_lines) + "\n", encoding="utf-8")
-    else:
-        label_path.write_text("", encoding="utf-8")
-
-    return changed
-
-
 def parse_args():
     parser = argparse.ArgumentParser(
         description="Unzip the dataset archive and prepare train/val split")
@@ -111,7 +74,6 @@ def split_dataset(images_dir: Path, labels_dir: Path, output_dir: Path, train_va
             target_label_path = target_label_dir / f"{base_name}.txt"
             target_label_dir.mkdir(parents=True, exist_ok=True)
             shutil.copy2(label_path, target_label_path)
-            sanitize_label_file(target_label_path, max_class_id=0)
 
     return train_dir, val_dir
 

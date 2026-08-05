@@ -1,13 +1,9 @@
-# do the split before hand and upload to Huggingface, then download the dataset from Huggingface in the pod.
-# try to go back and rebuild the pipeline more simply
 import os
 import sys
 import time
 import load_dotenv
 import requests
 from huggingface_hub import HfApi
-
-from startup_scripts.startup_builder import build_startup_script
 
 load_dotenv.load_dotenv()
 
@@ -22,7 +18,7 @@ GPU_TYPE = os.environ.get("GPU_TYPE", "NVIDIA GeForce RTX 4090")
 DOCKER_IMAGE = "runpod/pytorch:2.8.0-py3.11-cuda12.8.1-cudnn-devel-ubuntu22.04"
 CONTAINER_DISK_GB = 40
 POD_NAME = "trainner"
-CLOUD_TYPE = "SECURE"  # ou "COMMUNITY"
+CLOUD_TYPE = "SECURE"  # or "COMMUNITY"
 
 if not RUNPOD_API_KEY:
     sys.exit("Erreur : RUNPOD_API_KEY n'est pas définie.")
@@ -35,39 +31,92 @@ HEADERS = {
     "Content-Type": "application/json",
 }
 
-# ---------------------------------------------------------------------------
-# Script exécuté DANS le pod au démarrage.
-# Installe les dépendances, entraîne, upload, puis s'auto-arrête via l'API.
-# ---------------------------------------------------------------------------
-
 api = HfApi(token=os.environ.get("HF_TOKEN"))
 
+repo_id = "runpod-test5"
 repo_url = api.create_repo(
-    repo_id="runpod-test4",
+    repo_id=f"Ma-rouf/{repo_id}",
     repo_type="dataset",   # "model", "dataset" ou "space"
     private=True,
     exist_ok=True
 )
 
-api.upload_file(
-    path_or_fileobj="C:\\Users\\MAROUF\\Desktop\\EYA\\ValoLayout\\ValoLayout.zip",
-    path_in_repo="train.zip",
-    repo_id="Ma-rouf/runpod-test4",
+api.upload_folder(
+    folder_path="./dataset",
+    path_in_repo="",
+    repo_id=f"Ma-rouf/{repo_id}",
     repo_type="dataset"
 )
 
-HF_DATASET_REPO = "Ma-rouf/runpod-test4"
-HF_REPO_ID = "Ma-rouf/runpod-test4"
-MODEL_NAME = "runpod-test4"
+HF_DATASET_REPO = f"Ma-rouf/{repo_id}"
+HF_REPO_ID = f"Ma-rouf/{repo_id}"
+MODEL_NAME = f"{repo_id}"
 DATASET_FILENAME = "train.zip"
 
-STARTUP_SCRIPT = build_startup_script({
-    "hf_dataset_repo": HF_DATASET_REPO,
-    "hf_repo_id": HF_REPO_ID,
-    "model_name": MODEL_NAME,
-    "dataset_filename": DATASET_FILENAME,
-    "runpod_api_key": RUNPOD_API_KEY,
-})
+training_params = {
+    "weights": "yolov8n.pt",
+    "data": "/workspace/dataset/data.yaml",
+    "epochs": 300,
+    "imgsz": 640,
+    "patience": 30,
+    "project": "/workspace/runs",
+    "name": MODEL_NAME,
+}
+
+# ---------------------------------------------------------------------------
+# Script exécuté DANS le pod au démarrage.
+# Installe les dépendances, entraîne, upload, puis s'auto-arrête via l'API.
+# ---------------------------------------------------------------------------
+
+STARTUP_SCRIPT = f"""#!/bin/bash
+set -euxo pipefail
+
+pip install --upgrade ultralytics huggingface_hub
+
+# --- Récupération du dataset depuis HuggingFace ---
+python3 - <<'PYEOF'
+from huggingface_hub import snapshot_download
+
+snapshot_download(
+    repo_id="{HF_DATASET_REPO}",
+    repo_type="dataset",
+    local_dir="/workspace/dataset",
+    token="{HF_TOKEN}",
+)
+PYEOF
+
+cd /workspace
+
+python3 - <<'PYEOF'
+from ultralytics import YOLO
+
+model = YOLO("yolov8n.pt")
+model.train(
+    data="{training_params['data']}",
+    epochs={training_params['epochs']},
+    imgsz={training_params['imgsz']},
+    project="{training_params['project']}",
+    name="{training_params['name']}",
+)
+PYEOF
+
+python3 - <<'PYEOF'
+from huggingface_hub import HfApi
+
+api = HfApi(token="{HF_TOKEN}")
+api.create_repo(repo_id="{HF_REPO_ID}", exist_ok=True)
+api.upload_file(
+    path_or_fileobj="/workspace/runs/dragonsight/weights/best.pt",
+    path_in_repo="best.pt",
+    repo_id="{HF_REPO_ID}",
+)
+PYEOF
+
+# Auto-arrêt du pod via l'API REST directe (curl, pas besoin de la lib Python ici)
+curl --request POST \\
+     --url "https://rest.runpod.io/v1/pods/${{RUNPOD_POD_ID}}/stop" \\
+     --header 'Authorization: Bearer {RUNPOD_API_KEY}'
+"""
 
 # ---------------------------------------------------------------------------
 # Appels API
@@ -84,12 +133,7 @@ def create_pod():
         "containerDiskInGb": CONTAINER_DISK_GB,
         "volumeInGb": 0,
         "dockerEntrypoint": ["bash", "-c", STARTUP_SCRIPT],
-        "env": {
-            "HF_TOKEN": HF_TOKEN,
-            "HF_REPO_ID": HF_REPO_ID,
-            "HF_DATASET_REPO": HF_DATASET_REPO,
-            "MODEL_NAME": MODEL_NAME,
-        },
+        "env": {"HF_TOKEN": HF_TOKEN},
         "ports": ["8888/http", "22/tcp"],
     }
     resp = requests.post(f"{BASE_URL}/pods", headers=HEADERS, json=payload)

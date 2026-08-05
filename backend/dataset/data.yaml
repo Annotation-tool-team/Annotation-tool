@@ -1,0 +1,10 @@
+path: /workspace/dataset/
+train: train/images
+val: validation/images
+nc: 5
+names:
+  - Level
+  - Ownership
+  - Selection panel
+  - Title
+  - Variant
