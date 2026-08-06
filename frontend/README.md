@@ -1,55 +1,98 @@
 # Inventory Annotation Frontend
 
-FastAPI backend ile çalışan video oyunu envanteri etiketleme arayüzü. Frontend, kökteki `annotation-tool-api-v2.yaml` sözleşmesini ve backend’in gerçek piksel tabanlı bounding-box doğrulamasını kaynak kabul eder.
+The frontend is the browser-based project and annotation workspace for Inventory Annotation Tool. It follows the repository’s canonical OpenAPI contract and sends real image-pixel coordinates to the FastAPI backend.
 
-## Yerel geliştirme
+## Product experience
 
-Önce backend’i çalıştırın:
+- Project dashboard with aggregate progress and status filters.
+- Project creation, export requests, and training controls.
+- Image upload and dataset navigation.
+- Pixel-accurate bounding-box drawing with keyboard shortcuts.
+- Annotation class and reusable attribute assignment.
+- Class and attribute administration with backend conflict feedback.
+- Optional mock mode for an independent product demonstration.
+- Responsive layout for desktop and smaller screens.
+
+## Technology
+
+| Area | Technology |
+| --- | --- |
+| UI | React 19, TypeScript |
+| Application framework | Vinext / Next-compatible App Router |
+| Build system | Vite |
+| Hosting target | Cloudflare Workers / Sites |
+| Quality checks | TypeScript, ESLint, Node test runner |
+
+## Setup
+
+Start the backend first, then run from `frontend`:
 
 ```powershell
-cd backend
-python -m pip install -r requirements.txt
-python -m uvicorn app:app --reload --port 8000
-```
-
-Ardından ayrı bir terminalde frontend’i başlatın:
-
-```powershell
-cd frontend
 Copy-Item .env.example .env.local
-npm install
-npm run dev
+pnpm install
+pnpm dev
 ```
 
-Frontend `http://localhost:3000`, API `http://localhost:8000/api/v1` ve Swagger arayüzü `http://localhost:8000/api/v1/docs` adresinde açılır.
+The application is available at `http://localhost:3000` and expects the API at `http://localhost:8000/api/v1` by default.
 
-## Ortam değişkenleri
+## Environment variables
 
-```env
-NEXT_PUBLIC_API_BASE_URL=http://localhost:8000/api/v1
-NEXT_PUBLIC_USE_MOCKS=false
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `NEXT_PUBLIC_API_BASE_URL` | `http://localhost:8000/api/v1` | FastAPI base URL |
+| `NEXT_PUBLIC_USE_MOCKS` | `false` | Enables standalone demo data when set to `true` |
+
+Use mock mode only for an isolated product demonstration. Development and integrated testing should use the real backend.
+
+## API integration
+
+- Projects, classes, attributes, images, annotations, exports, and training runs are accessed through `app/lib/api-client.ts`.
+- Uploads use repeated `files` fields in `multipart/form-data`.
+- Relative `/uploads/...` paths are resolved against the API origin.
+- Bounding boxes are converted between responsive display coordinates and the image’s real width and height.
+- Annotation bodies follow the camelCase OpenAPI fields `classId` and `attributeId`.
+- Backend `409`, `422`, `503`, timeout, and connection failures are presented to the user through a shared error model.
+
+## Application structure
+
+```text
+frontend/
+├── app/
+│   ├── components/
+│   │   ├── Dashboard.tsx
+│   │   ├── AnnotationWorkspace.tsx
+│   │   └── ProjectSettings.tsx
+│   ├── lib/
+│   │   ├── api-client.ts
+│   │   ├── config.ts
+│   │   ├── mock-data.ts
+│   │   └── types.ts
+│   └── projects/[projectId]/
+├── docs/                 # API copy and project report
+├── public/               # Brand and social-preview assets
+├── tests/                # Rendering and API-alignment checks
+└── worker/               # Cloudflare Worker entry point
 ```
 
-`NEXT_PUBLIC_USE_MOCKS=true` yalnızca bağımsız ürün demosu için kullanılır. Gerçek geliştirmede `false` bırakılmalıdır.
+## Validation
 
-## Entegrasyon davranışı
+```powershell
+pnpm exec tsc --noEmit
+pnpm lint
+pnpm test
+```
 
-- Projeler, sınıflar ve özellikler backend’den okunur; oluşturma, güncelleme ve silme işlemleri gerçek API’ye gider.
-- Görseller `multipart/form-data` içindeki tekrarlanan `files` alanıyla yüklenir.
-- Backend’in döndürdüğü `/uploads/...` adresleri API origin’iyle birleştirilir.
-- Bounding-box değerleri görselin gerçek `width` ve `height` değerlerine göre piksel olarak gönderilir.
-- Annotation istekleri OpenAPI sözleşmesindeki camelCase `classId` ve `attributeId` alanlarını kullanır.
-- Bir sınıf veya özellik etikette kullanılıyorsa backend’in `409` cevabı kullanıcıya gösterilir.
-- Dışa aktarma ve eğitim, parametresiz proje endpoint’leri üzerinden başlatılır.
+`pnpm test` creates a production build, verifies the dashboard and annotation routes, and checks frontend endpoint usage against the FastAPI implementation.
 
-## Kod yapısı
+## Build and deployment
 
-- `app/lib/api-client.ts`: hata ayrıştırma, timeout ve tüm API uçları
-- `app/lib/types.ts`: API ile uyumlu alan modelleri
-- `app/lib/mock-data.ts`: isteğe bağlı bağımsız demo verileri
-- `app/components/Dashboard.tsx`: proje özeti, dışa aktarma ve eğitim
-- `app/components/AnnotationWorkspace.tsx`: görsel yükleme, gezinme ve piksel tabanlı etiket CRUD
-- `app/components/ProjectSettings.tsx`: sınıf ve özellik CRUD
-- `tests`: server-render ve frontend/backend sözleşme kontrolleri
+```powershell
+pnpm build
+pnpm start
+```
 
-Yeni geliştirmeler ayrı feature branch’lerinde hazırlanır; test ve ekip incelemesinden sonra `main` dalına alınır.
+The committed `.openai/hosting.json` identifies the existing private Sites project. Deployment secrets and runtime values are managed by the hosting platform and must not be committed.
+
+## Development policy
+
+Create changes in a dedicated feature branch, keep API and TypeScript models aligned, and merge to `main` only after type checking, linting, tests, and the production build pass.
