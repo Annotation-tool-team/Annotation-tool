@@ -6,6 +6,7 @@ from ..config import EXPORT_DIR
 from ..database import db
 from ..helpers import now, one, uid
 from ..schemas import Job, TrainingRun
+from ..tasks.training import run_training
 
 router = APIRouter()
 
@@ -39,18 +40,13 @@ def export_project(project_id: str, background_tasks: BackgroundTasks):
     return job
 
 
-def complete_training(job_id: str) -> None:
-    with db() as con:
-        con.execute("UPDATE jobs SET status = 'completed' WHERE id = ?", (job_id,))
-
-
 @router.post("/projects/{project_id}/trainings", response_model=TrainingRun, status_code=202, tags=["training"])
-def start_training(project_id: str, background_tasks: BackgroundTasks):
+def start_training(project_id: str):
     result = TrainingRun(id=uid(), project_id=project_id, status="queued", created_at=now())
     with db() as con:
         one(con, "SELECT * FROM projects WHERE id = ?", (project_id,), "Project")
         con.execute("INSERT INTO jobs VALUES (?, ?, ?, ?, ?)", (result.id, project_id, "training", result.status, result.created_at))
-    background_tasks.add_task(complete_training, result.id)
+    run_training.apply_async(args=[result.id], task_id=result.id)
     return result
 
 

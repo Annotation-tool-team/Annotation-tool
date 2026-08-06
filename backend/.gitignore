@@ -1,2 +1,7 @@
 data/
+dataset/
 __pycache__/
+.env
+*.py[cod]
+celerybeat-schedule
+celerybeat-schedule.*
