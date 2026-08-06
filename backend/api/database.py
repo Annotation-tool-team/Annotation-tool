@@ -26,3 +26,7 @@ def init_db() -> None:
         CREATE TABLE IF NOT EXISTS annotations (id TEXT PRIMARY KEY, image_id TEXT NOT NULL REFERENCES images(id) ON DELETE CASCADE, class_id TEXT NOT NULL REFERENCES classes(id), bbox_json TEXT NOT NULL, attributes_json TEXT NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, kind TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL);
         """)
+        # Lightweight migration for databases created before RunPod tracking.
+        job_columns = {row["name"] for row in con.execute("PRAGMA table_info(jobs)")}
+        if "pod_id" not in job_columns:
+            con.execute("ALTER TABLE jobs ADD COLUMN pod_id TEXT")

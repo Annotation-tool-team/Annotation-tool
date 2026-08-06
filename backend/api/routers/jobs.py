@@ -1,6 +1,6 @@
 import json
 
-from fastapi import APIRouter, BackgroundTasks
+from fastapi import APIRouter, BackgroundTasks, HTTPException
 
 from ..config import EXPORT_DIR
 from ..database import db
@@ -35,17 +35,29 @@ def export_project(project_id: str, background_tasks: BackgroundTasks):
     job = Job(id=uid(), status="queued")
     with db() as con:
         one(con, "SELECT * FROM projects WHERE id = ?", (project_id,), "Project")
-        con.execute("INSERT INTO jobs VALUES (?, ?, ?, ?, ?)", (job.id, project_id, "export", job.status, now()))
+        con.execute(
+            "INSERT INTO jobs (id, project_id, kind, status, created_at) VALUES (?, ?, ?, ?, ?)",
+            (job.id, project_id, "export", job.status, now()),
+        )
     background_tasks.add_task(complete_export, job.id)
     return job
 
 
 @router.post("/projects/{project_id}/trainings", response_model=TrainingRun, status_code=202, tags=["training"])
 def start_training(project_id: str):
-    result = TrainingRun(id=uid(), project_id=project_id, status="queued", created_at=now())
     with db() as con:
         one(con, "SELECT * FROM projects WHERE id = ?", (project_id,), "Project")
-        con.execute("INSERT INTO jobs VALUES (?, ?, ?, ?, ?)", (result.id, project_id, "training", result.status, result.created_at))
+        active = con.execute(
+            "SELECT id FROM jobs WHERE project_id = ? AND kind = 'training' AND status IN ('queued', 'running')",
+            (project_id,),
+        ).fetchone()
+        if active:
+            raise HTTPException(409, f"A training is already active for this project: {active['id']}")
+        result = TrainingRun(id=uid(), project_id=project_id, status="queued", created_at=now())
+        con.execute(
+            "INSERT INTO jobs (id, project_id, kind, status, created_at) VALUES (?, ?, ?, ?, ?)",
+            (result.id, project_id, "training", result.status, result.created_at),
+        )
     run_training.apply_async(args=[result.id], task_id=result.id)
     return result
 
