@@ -27,7 +27,7 @@ class RunPodSettings:
     container_disk_gb: int = 40
     timeout_seconds: int = 12 * 60 * 60
     poll_seconds: int = 30
-    weights: str = "yolo26n.pt"
+    weights: str = "yolov8n.pt"
     epochs: int = 300
     image_size: int = 640
     patience: int = 30
@@ -40,16 +40,20 @@ class RunPodSettings:
         }
         missing = [name for name, value in required.items() if not value]
         if missing:
-            raise TrainingProviderError(f"Missing required environment variables: {', '.join(missing)}")
+            raise TrainingProviderError(
+                f"Missing required environment variables: {', '.join(missing)}")
         return cls(
             runpod_api_key=required["RUNPOD_API_KEY"],
             hf_token=required["HF_TOKEN"],
             gpu_type=os.getenv("GPU_TYPE", cls.gpu_type),
             docker_image=os.getenv("RUNPOD_DOCKER_IMAGE", cls.docker_image),
             cloud_type=os.getenv("RUNPOD_CLOUD_TYPE", cls.cloud_type),
-            container_disk_gb=int(os.getenv("RUNPOD_CONTAINER_DISK_GB", str(cls.container_disk_gb))),
-            timeout_seconds=int(os.getenv("RUNPOD_TRAINING_TIMEOUT_SECONDS", str(cls.timeout_seconds))),
-            poll_seconds=int(os.getenv("RUNPOD_POLL_SECONDS", str(cls.poll_seconds))),
+            container_disk_gb=int(
+                os.getenv("RUNPOD_CONTAINER_DISK_GB", str(cls.container_disk_gb))),
+            timeout_seconds=int(
+                os.getenv("RUNPOD_TRAINING_TIMEOUT_SECONDS", str(cls.timeout_seconds))),
+            poll_seconds=int(
+                os.getenv("RUNPOD_POLL_SECONDS", str(cls.poll_seconds))),
             weights=os.getenv("YOLO_WEIGHTS", cls.weights),
             epochs=int(os.getenv("YOLO_EPOCHS", str(cls.epochs))),
             image_size=int(os.getenv("YOLO_IMAGE_SIZE", str(cls.image_size))),
@@ -61,24 +65,31 @@ class RunPodTraining:
     def __init__(self, training_id: str, settings: RunPodSettings):
         self.training_id = training_id
         self.settings = settings
-        self.headers = {"Authorization": f"Bearer {settings.runpod_api_key}", "Content-Type": "application/json"}
+        self.headers = {"Authorization": f"Bearer {settings.runpod_api_key}",
+                        "Content-Type": "application/json"}
         self.api = HfApi(token=settings.hf_token)
-        owner = os.getenv("HF_REPO_OWNER") or self.api.whoami(token=settings.hf_token)["name"]
+        owner = os.getenv("HF_REPO_OWNER") or self.api.whoami(
+            token=settings.hf_token)["name"]
         safe_id = training_id.replace("-", "")
         self.dataset_repo = f"{owner}/annotation-dataset-{safe_id}"
         self.model_repo = f"{owner}/annotation-model-{safe_id}"
 
     def _dataset_dir(self) -> Path:
-        path = Path(os.getenv("TRAINING_DATASET_DIR", str(ROOT / "dataset"))).resolve()
+        path = Path(os.getenv("TRAINING_DATASET_DIR",
+                    str(ROOT / "dataset"))).resolve()
         if not (path / "data.yaml").is_file():
-            raise TrainingProviderError(f"YOLO dataset not found at {path}; expected data.yaml")
+            raise TrainingProviderError(
+                f"YOLO dataset not found at {path}; expected data.yaml")
         return path
 
     def upload_dataset(self) -> None:
         dataset_dir = self._dataset_dir()
-        self.api.create_repo(self.dataset_repo, repo_type="dataset", private=True, exist_ok=True)
-        self.api.update_repo_settings(self.dataset_repo, repo_type="dataset", private=True)
-        self.api.upload_folder(folder_path=str(dataset_dir), path_in_repo="", repo_id=self.dataset_repo, repo_type="dataset")
+        self.api.create_repo(
+            self.dataset_repo, repo_type="dataset", private=True, exist_ok=True)
+        self.api.update_repo_settings(
+            self.dataset_repo, repo_type="dataset", private=True)
+        self.api.upload_folder(folder_path=str(
+            dataset_dir), path_in_repo="", repo_id=self.dataset_repo, repo_type="dataset")
 
     def _startup_script(self) -> str:
         s = self.settings
@@ -118,26 +129,32 @@ curl --fail --request POST --url \"https://rest.runpod.io/v1/pods/$RUNPOD_POD_ID
             "dockerEntrypoint": ["bash", "-c", self._startup_script()],
             "env": {"HF_TOKEN": self.settings.hf_token, "RUNPOD_API_KEY": self.settings.runpod_api_key},
         }
-        response = requests.post("https://rest.runpod.io/v1/pods", headers=self.headers, json=payload, timeout=60)
+        response = requests.post(
+            "https://rest.runpod.io/v1/pods", headers=self.headers, json=payload, timeout=60)
         if response.status_code != 201:
-            raise TrainingProviderError(f"RunPod pod creation failed ({response.status_code}): {response.text}")
+            raise TrainingProviderError(
+                f"RunPod pod creation failed ({response.status_code}): {response.text}")
         return response.json()["id"]
 
     def wait_for_completion(self, pod_id: str) -> None:
         deadline = time.monotonic() + self.settings.timeout_seconds
         while time.monotonic() < deadline:
-            response = requests.get(f"https://rest.runpod.io/v1/pods/{pod_id}", headers=self.headers, timeout=30)
+            response = requests.get(
+                f"https://rest.runpod.io/v1/pods/{pod_id}", headers=self.headers, timeout=30)
             response.raise_for_status()
             pod_status = response.json().get("desiredStatus")
             if pod_status in {"EXITED", "TERMINATED"}:
                 return
             time.sleep(self.settings.poll_seconds)
-        raise TrainingProviderError(f"RunPod training timed out after {self.settings.timeout_seconds} seconds")
+        raise TrainingProviderError(
+            f"RunPod training timed out after {self.settings.timeout_seconds} seconds")
 
     def terminate_pod(self, pod_id: str) -> None:
-        response = requests.delete(f"https://rest.runpod.io/v1/pods/{pod_id}", headers=self.headers, timeout=30)
+        response = requests.delete(
+            f"https://rest.runpod.io/v1/pods/{pod_id}", headers=self.headers, timeout=30)
         if response.status_code not in {200, 204, 404}:
-            raise TrainingProviderError(f"RunPod pod termination failed ({response.status_code}): {response.text}")
+            raise TrainingProviderError(
+                f"RunPod pod termination failed ({response.status_code}): {response.text}")
 
     def run(self) -> str:
         self.upload_dataset()
