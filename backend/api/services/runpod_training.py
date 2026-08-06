@@ -106,21 +106,50 @@ set -euo pipefail
 pip install --upgrade ultralytics huggingface_hub
 python3 - <<'PY'
 import os
-from huggingface_hub import snapshot_download
-snapshot_download(repo_id=\"{self.dataset_repo}\", repo_type=\"dataset\", local_dir=\"/workspace/dataset\", token=os.environ[\"HF_TOKEN\"])
-PY
-python3 - <<'PY'
-from ultralytics import YOLO
-model = YOLO(\"{weights}\")
-model.train(data=\"{dataset_argument}\", epochs={s.epochs}, imgsz={s.image_size}, patience={s.patience}, project=\"/workspace/runs\", name=\"{self.training_id}\")
-PY
-python3 - <<'PY'
-import os
+import json
+import traceback
+from pathlib import Path
 from huggingface_hub import HfApi
+
 api = HfApi(token=os.environ[\"HF_TOKEN\"])
 api.create_repo(repo_id=\"{self.model_repo}\", private=True, exist_ok=True)
 api.update_repo_settings(repo_id=\"{self.model_repo}\", private=True)
-api.upload_file(path_or_fileobj=\"/workspace/runs/{self.training_id}/weights/best.pt\", path_in_repo=\"best.pt\", repo_id=\"{self.model_repo}\")
+try:
+    from huggingface_hub import snapshot_download
+    from ultralytics import YOLO
+
+    snapshot_download(
+        repo_id=\"{self.dataset_repo}\",
+        repo_type=\"dataset\",
+        local_dir=\"/workspace/dataset\",
+        token=os.environ[\"HF_TOKEN\"],
+    )
+    model = YOLO(\"{weights}\")
+    model.train(
+        data=\"{dataset_argument}\",
+        epochs={s.epochs},
+        imgsz={s.image_size},
+        patience={s.patience},
+        project=\"/workspace/runs\",
+        name=\"{self.training_id}\",
+    )
+    api.upload_file(
+        path_or_fileobj=\"/workspace/runs/{self.training_id}/weights/best.pt\",
+        path_in_repo=\"best.pt\",
+        repo_id=\"{self.model_repo}\",
+    )
+except Exception as error:
+    failure_path = Path(\"/tmp/training_failure.json\")
+    failure_path.write_text(
+        json.dumps(dict(error=str(error), traceback=traceback.format_exc())),
+        encoding=\"utf-8\",
+    )
+    api.upload_file(
+        path_or_fileobj=str(failure_path),
+        path_in_repo=\"failure.json\",
+        repo_id=\"{self.model_repo}\",
+    )
+    raise
 PY
 echo "Model uploaded; waiting for the worker to terminate this pod."
 sleep infinity
@@ -150,6 +179,9 @@ sleep infinity
         while time.monotonic() < deadline:
             if self.api.file_exists(self.model_repo, "best.pt", repo_type="model"):
                 return
+            if self.api.file_exists(self.model_repo, "failure.json", repo_type="model"):
+                raise TrainingProviderError(
+                    f"RunPod training failed; see {self.model_repo}/failure.json on Hugging Face")
             response = requests.get(
                 f"https://rest.runpod.io/v1/pods/{pod_id}", headers=self.headers, timeout=30)
             response.raise_for_status()

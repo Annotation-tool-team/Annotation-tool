@@ -148,7 +148,7 @@ def build_project_export(export_id: str, project_id: str) -> Path:
 
             (detection_dir / "data.yaml").write_text(
                 "\n".join([
-                    "path: .",
+                    "path: /workspace/dataset",
                     "train: train/images",
                     "val: validation/images",
                     f"nc: {len(classes)}",
