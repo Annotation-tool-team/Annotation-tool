@@ -28,7 +28,7 @@ class RunPodSettings:
     timeout_seconds: int = 12 * 60 * 60
     poll_seconds: int = 30
     weights: str = "yolov8n.pt"
-    epochs: int = 300
+    epochs: int = 30
     image_size: int = 640
     patience: int = 30
 
@@ -62,17 +62,19 @@ class RunPodSettings:
 
 
 class RunPodTraining:
-    def __init__(self, training_id: str, settings: RunPodSettings):
+    def __init__(self, training_id: str, project_id: str, settings: RunPodSettings):
         self.training_id = training_id
+        self.project_id = project_id
         self.settings = settings
         self.headers = {"Authorization": f"Bearer {settings.runpod_api_key}",
                         "Content-Type": "application/json"}
         self.api = HfApi(token=settings.hf_token)
         owner = os.getenv("HF_REPO_OWNER") or self.api.whoami(
             token=settings.hf_token)["name"]
-        safe_id = training_id.replace("-", "")
-        self.dataset_repo = f"{owner}/annotation-dataset-{safe_id}"
-        self.model_repo = f"{owner}/annotation-model-{safe_id}"
+        safe_training_id = training_id.replace("-", "")
+        safe_project_id = project_id.replace("-", "")
+        self.dataset_repo = f"{owner}/annotation-dataset-{safe_project_id}"
+        self.model_repo = f"{owner}/annotation-model-{safe_training_id}"
 
     def _dataset_dir(self) -> Path:
         path = Path(os.getenv("TRAINING_DATASET_DIR",
@@ -155,6 +157,11 @@ curl --fail --request POST --url \"https://rest.runpod.io/v1/pods/$RUNPOD_POD_ID
         if response.status_code not in {200, 204, 404}:
             raise TrainingProviderError(
                 f"RunPod pod termination failed ({response.status_code}): {response.text}")
+
+    def verify_model_upload(self) -> None:
+        if not self.api.file_exists(self.model_repo, "best.pt", repo_type="model"):
+            raise TrainingProviderError(
+                f"RunPod completed but best.pt is missing from {self.model_repo}")
 
     def run(self) -> str:
         self.upload_dataset()

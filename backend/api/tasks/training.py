@@ -35,8 +35,9 @@ def run_training(training_id: str) -> dict[str, str]:
     provider = None
     pod_id = None
     try:
-        provider = RunPodTraining(training_id, RunPodSettings.from_environment())
         training = get_training(training_id)
+        provider = RunPodTraining(
+            training_id, training["project_id"], RunPodSettings.from_environment())
         pod_id = training["pod_id"]
 
         if not pod_id:
@@ -46,6 +47,7 @@ def run_training(training_id: str) -> dict[str, str]:
             save_pod_id(training_id, pod_id)
 
         provider.wait_for_completion(pod_id)
+        provider.verify_model_upload()
         provider.terminate_pod(pod_id)
         set_training_status(training_id, "completed")
         return {"training_id": training_id, "model_repo": provider.model_repo, "pod_id": pod_id}
