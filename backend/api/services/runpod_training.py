@@ -25,7 +25,7 @@ class RunPodSettings:
     docker_image: str = "runpod/pytorch:2.8.0-py3.11-cuda12.8.1-cudnn-devel-ubuntu22.04"
     cloud_type: str = "SECURE"
     container_disk_gb: int = 40
-    timeout_seconds: int = 12 * 60 * 60
+    timeout_seconds: int = 3 * 60 * 60
     poll_seconds: int = 30
     weights: str = "yolov8n.pt"
     epochs: int = 30
@@ -116,7 +116,8 @@ api.create_repo(repo_id=\"{self.model_repo}\", private=True, exist_ok=True)
 api.update_repo_settings(repo_id=\"{self.model_repo}\", private=True)
 api.upload_file(path_or_fileobj=\"/workspace/runs/{self.training_id}/weights/best.pt\", path_in_repo=\"best.pt\", repo_id=\"{self.model_repo}\")
 PY
-curl --fail --request POST --url \"https://rest.runpod.io/v1/pods/$RUNPOD_POD_ID/stop\" --header \"Authorization: Bearer $RUNPOD_API_KEY\"
+echo "Model uploaded; waiting for the worker to terminate this pod."
+sleep infinity
 """
 
     def create_pod(self) -> str:
@@ -138,18 +139,20 @@ curl --fail --request POST --url \"https://rest.runpod.io/v1/pods/$RUNPOD_POD_ID
                 f"RunPod pod creation failed ({response.status_code}): {response.text}")
         return response.json()["id"]
 
-    def wait_for_completion(self, pod_id: str) -> None:
+    def wait_for_model_upload(self, pod_id: str) -> None:
         deadline = time.monotonic() + self.settings.timeout_seconds
         while time.monotonic() < deadline:
+            if self.api.file_exists(self.model_repo, "best.pt", repo_type="model"):
+                return
             response = requests.get(
                 f"https://rest.runpod.io/v1/pods/{pod_id}", headers=self.headers, timeout=30)
             response.raise_for_status()
             pod_status = response.json().get("desiredStatus")
             if pod_status in {"EXITED", "TERMINATED"}:
-                return
+                raise TrainingProviderError("RunPod stopped before best.pt was uploaded to Hugging Face")
             time.sleep(self.settings.poll_seconds)
         raise TrainingProviderError(
-            f"RunPod training timed out after {self.settings.timeout_seconds} seconds")
+            f"RunPod training timed out after {self.settings.timeout_seconds} seconds without best.pt")
 
     def terminate_pod(self, pod_id: str) -> None:
         response = requests.delete(
@@ -167,7 +170,8 @@ curl --fail --request POST --url \"https://rest.runpod.io/v1/pods/$RUNPOD_POD_ID
         self.upload_dataset()
         pod_id = self.create_pod()
         try:
-            self.wait_for_completion(pod_id)
+            self.wait_for_model_upload(pod_id)
+            self.verify_model_upload()
         finally:
             self.terminate_pod(pod_id)
         return self.model_repo

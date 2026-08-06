@@ -100,3 +100,4 @@ class Job(APIModel):
 class TrainingRun(Job):
     project_id: str = Field(alias="projectId", serialization_alias="projectId")
     created_at: str = Field(alias="createdAt", serialization_alias="createdAt")
+    error: str | None = None

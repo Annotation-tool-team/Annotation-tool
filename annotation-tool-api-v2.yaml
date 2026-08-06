@@ -676,3 +676,7 @@ components:
         createdAt:
           type: string
           format: date-time
+        error:
+          type: string
+          nullable: true
+          description: Error reported when the training status is failed

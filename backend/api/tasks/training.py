@@ -17,10 +17,10 @@ def get_training(training_id: str):
         return one(con, "SELECT * FROM jobs WHERE id = ? AND kind = 'training'", (training_id,), "Training run")
 
 
-def set_training_status(training_id: str, status: str) -> None:
+def set_training_status(training_id: str, status: str, error_message: str | None = None) -> None:
     with db() as con:
         one(con, "SELECT * FROM jobs WHERE id = ? AND kind = 'training'", (training_id,), "Training run")
-        con.execute("UPDATE jobs SET status = ? WHERE id = ?", (status, training_id))
+        con.execute("UPDATE jobs SET status = ?, error_message = ? WHERE id = ?", (status, error_message, training_id))
 
 
 def save_pod_id(training_id: str, pod_id: str) -> None:
@@ -46,17 +46,17 @@ def run_training(training_id: str) -> dict[str, str]:
             # Persist immediately: a later worker run resumes polling this pod.
             save_pod_id(training_id, pod_id)
 
-        provider.wait_for_completion(pod_id)
+        provider.wait_for_model_upload(pod_id)
         provider.verify_model_upload()
         provider.terminate_pod(pod_id)
         set_training_status(training_id, "completed")
         return {"training_id": training_id, "model_repo": provider.model_repo, "pod_id": pod_id}
-    except Exception:
+    except Exception as error:
         if provider and pod_id:
             try:
                 provider.terminate_pod(pod_id)
             except Exception:
                 logger.exception("Could not terminate RunPod pod %s for training %s", pod_id, training_id)
-        set_training_status(training_id, "failed")
+        set_training_status(training_id, "failed", str(error)[:1000])
         logger.exception("Training %s failed", training_id)
         raise

@@ -66,11 +66,11 @@ def start_training(project_id: str):
 def list_trainings(project_id: str):
     with db() as con:
         one(con, "SELECT * FROM projects WHERE id = ?", (project_id,), "Project")
-        return [TrainingRun(id=r["id"], project_id=r["project_id"], status=r["status"], created_at=r["created_at"]) for r in con.execute("SELECT * FROM jobs WHERE project_id = ? AND kind = 'training' ORDER BY created_at DESC", (project_id,))]
+        return [TrainingRun(id=r["id"], project_id=r["project_id"], status=r["status"], created_at=r["created_at"], error=r["error_message"]) for r in con.execute("SELECT * FROM jobs WHERE project_id = ? AND kind = 'training' ORDER BY created_at DESC", (project_id,))]
 
 
 @router.get("/trainings/{training_id}", response_model=TrainingRun, tags=["training"])
 def get_training(training_id: str):
     with db() as con:
         r = one(con, "SELECT * FROM jobs WHERE id = ? AND kind = 'training'", (training_id,), "Training run")
-        return TrainingRun(id=r["id"], project_id=r["project_id"], status=r["status"], created_at=r["created_at"])
+        return TrainingRun(id=r["id"], project_id=r["project_id"], status=r["status"], created_at=r["created_at"], error=r["error_message"])

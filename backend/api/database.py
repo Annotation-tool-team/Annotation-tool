@@ -30,3 +30,5 @@ def init_db() -> None:
         job_columns = {row["name"] for row in con.execute("PRAGMA table_info(jobs)")}
         if "pod_id" not in job_columns:
             con.execute("ALTER TABLE jobs ADD COLUMN pod_id TEXT")
+        if "error_message" not in job_columns:
+            con.execute("ALTER TABLE jobs ADD COLUMN error_message TEXT")
