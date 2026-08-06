@@ -10,9 +10,6 @@ from pathlib import Path
 import requests
 from huggingface_hub import HfApi
 
-from ..config import ROOT
-
-
 class TrainingProviderError(RuntimeError):
     """Raised when a RunPod or Hugging Face operation cannot complete."""
 
@@ -28,6 +25,7 @@ class RunPodSettings:
     timeout_seconds: int = 3 * 60 * 60
     poll_seconds: int = 30
     weights: str = "yolov8n.pt"
+    classification_weights: str = "yolov8n-cls.pt"
     epochs: int = 30
     image_size: int = 640
     patience: int = 30
@@ -55,6 +53,7 @@ class RunPodSettings:
             poll_seconds=int(
                 os.getenv("RUNPOD_POLL_SECONDS", str(cls.poll_seconds))),
             weights=os.getenv("YOLO_WEIGHTS", cls.weights),
+            classification_weights=os.getenv("YOLO_CLASSIFICATION_WEIGHTS", cls.classification_weights),
             epochs=int(os.getenv("YOLO_EPOCHS", str(cls.epochs))),
             image_size=int(os.getenv("YOLO_IMAGE_SIZE", str(cls.image_size))),
             patience=int(os.getenv("YOLO_PATIENCE", str(cls.patience))),
@@ -62,9 +61,11 @@ class RunPodSettings:
 
 
 class RunPodTraining:
-    def __init__(self, training_id: str, project_id: str, settings: RunPodSettings):
+    def __init__(self, training_id: str, project_id: str, dataset_dir: Path, settings: RunPodSettings, attribute_id: str | None = None):
         self.training_id = training_id
         self.project_id = project_id
+        self.dataset_dir = dataset_dir.resolve()
+        self.attribute_id = attribute_id
         self.settings = settings
         self.headers = {"Authorization": f"Bearer {settings.runpod_api_key}",
                         "Content-Type": "application/json"}
@@ -73,16 +74,19 @@ class RunPodTraining:
             token=settings.hf_token)["name"]
         safe_training_id = training_id.replace("-", "")
         safe_project_id = project_id.replace("-", "")
-        self.dataset_repo = f"{owner}/annotation-dataset-{safe_project_id}"
-        self.model_repo = f"{owner}/annotation-model-{safe_training_id}"
+        if attribute_id:
+            safe_attribute_id = attribute_id.replace("-", "")
+            self.dataset_repo = f"{owner}/annotation-classification-dataset-{safe_project_id}-{safe_attribute_id}"
+            self.model_repo = f"{owner}/annotation-classification-model-{safe_attribute_id}-{safe_training_id}"
+        else:
+            self.dataset_repo = f"{owner}/annotation-dataset-{safe_project_id}"
+            self.model_repo = f"{owner}/annotation-model-{safe_training_id}"
 
     def _dataset_dir(self) -> Path:
-        path = Path(os.getenv("TRAINING_DATASET_DIR",
-                    str(ROOT / "dataset"))).resolve()
-        if not (path / "data.yaml").is_file():
+        if not (self.dataset_dir / "data.yaml").is_file():
             raise TrainingProviderError(
-                f"YOLO dataset not found at {path}; expected data.yaml")
-        return path
+                f"YOLO export dataset not found at {self.dataset_dir}; expected data.yaml")
+        return self.dataset_dir
 
     def upload_dataset(self) -> None:
         dataset_dir = self._dataset_dir()
@@ -91,10 +95,12 @@ class RunPodTraining:
         self.api.update_repo_settings(
             self.dataset_repo, repo_type="dataset", private=True)
         self.api.upload_folder(folder_path=str(
-            dataset_dir), path_in_repo="", repo_id=self.dataset_repo, repo_type="dataset")
+            dataset_dir), path_in_repo="", repo_id=self.dataset_repo, repo_type="dataset", delete_patterns="*")
 
     def _startup_script(self) -> str:
         s = self.settings
+        weights = s.classification_weights if self.attribute_id else s.weights
+        dataset_argument = "/workspace/dataset" if self.attribute_id else "/workspace/dataset/data.yaml"
         return f"""#!/bin/bash
 set -euo pipefail
 pip install --upgrade ultralytics huggingface_hub
@@ -105,8 +111,8 @@ snapshot_download(repo_id=\"{self.dataset_repo}\", repo_type=\"dataset\", local_
 PY
 python3 - <<'PY'
 from ultralytics import YOLO
-model = YOLO(\"{s.weights}\")
-model.train(data=\"/workspace/dataset/data.yaml\", epochs={s.epochs}, imgsz={s.image_size}, patience={s.patience}, project=\"/workspace/runs\", name=\"{self.training_id}\")
+model = YOLO(\"{weights}\")
+model.train(data=\"{dataset_argument}\", epochs={s.epochs}, imgsz={s.image_size}, patience={s.patience}, project=\"/workspace/runs\", name=\"{self.training_id}\")
 PY
 python3 - <<'PY'
 import os

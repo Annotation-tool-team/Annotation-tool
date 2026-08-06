@@ -406,6 +406,22 @@ paths:
                 items:
                   $ref: "#/components/schemas/TrainingRun"
 
+  /projects/{projectId}/classification-trainings:
+    post:
+      tags: [training]
+      summary: Launch one YOLO classification training per project attribute
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "202":
+          description: Classification trainings accepted
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TrainingRun"
+
   /trainings/{trainingId}:
     get:
       tags: [training]
@@ -670,6 +686,15 @@ components:
           type: string
         projectId:
           type: string
+        exportId:
+          type: string
+          nullable: true
+        attributeId:
+          type: string
+          nullable: true
+        trainingType:
+          type: string
+          enum: [detection, classification]
         status:
           type: string
           enum: [queued, running, completed, failed]

@@ -100,4 +100,7 @@ class Job(APIModel):
 class TrainingRun(Job):
     project_id: str = Field(alias="projectId", serialization_alias="projectId")
     created_at: str = Field(alias="createdAt", serialization_alias="createdAt")
+    export_id: str | None = Field(default=None, alias="exportId", serialization_alias="exportId")
+    attribute_id: str | None = Field(default=None, alias="attributeId", serialization_alias="attributeId")
+    training_type: Literal["detection", "classification"] = Field(alias="trainingType", serialization_alias="trainingType")
     error: str | None = None

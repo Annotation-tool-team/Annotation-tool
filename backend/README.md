@@ -22,4 +22,6 @@ docker run --rm -p 6379:6379 redis:7-alpine
 
 On Windows, add `--pool=solo` to the Celery command.
 
-Set `REDIS_URL` (default: `redis://localhost:6379/0`), `RUNPOD_API_KEY`, and `HF_TOKEN`. The worker uploads the YOLO dataset found at `TRAINING_DATASET_DIR` (default: `backend/dataset`), creates private Hugging Face dataset/model repositories, then creates and monitors a RunPod training pod.
+Set `REDIS_URL` (default: `redis://localhost:6379/0`), `RUNPOD_API_KEY`, and `HF_TOKEN`. A training uses the latest completed project export: `detection/` is uploaded to a private Hugging Face dataset repository, then used by the RunPod detection job. Each export also produces one local YOLO-CLS dataset per annotated attribute under `backend/data/exports/<export_id>/classification/`.
+
+Use `POST /projects/{projectId}/classification-trainings` to launch one YOLO-CLS job per exported attribute. Every declared attribute value must have at least one crop in both the train and validation splits; otherwise the request returns `422` instead of starting an unreliable classification training.

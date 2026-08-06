@@ -32,3 +32,7 @@ def init_db() -> None:
             con.execute("ALTER TABLE jobs ADD COLUMN pod_id TEXT")
         if "error_message" not in job_columns:
             con.execute("ALTER TABLE jobs ADD COLUMN error_message TEXT")
+        if "export_id" not in job_columns:
+            con.execute("ALTER TABLE jobs ADD COLUMN export_id TEXT")
+        if "attribute_id" not in job_columns:
+            con.execute("ALTER TABLE jobs ADD COLUMN attribute_id TEXT")
