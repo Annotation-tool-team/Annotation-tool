@@ -83,6 +83,12 @@ class RunPodTraining:
             self.model_repo = f"{owner}/annotation-model-{safe_training_id}"
 
     def _dataset_dir(self) -> Path:
+        if self.attribute_id:
+            if not (self.dataset_dir / "train").is_dir() or not (self.dataset_dir / "validation").is_dir():
+                raise TrainingProviderError(
+                    f"YOLO classification export dataset not found at {self.dataset_dir}; "
+                    "expected train and validation directories")
+            return self.dataset_dir
         if not (self.dataset_dir / "data.yaml").is_file():
             raise TrainingProviderError(
                 f"YOLO export dataset not found at {self.dataset_dir}; expected data.yaml")
