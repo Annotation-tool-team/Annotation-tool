@@ -1,0 +1,149 @@
+"""RunPod orchestration used by the Celery training worker."""
+
+from __future__ import annotations
+
+import os
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+import requests
+from huggingface_hub import HfApi
+
+from ..config import ROOT
+
+
+class TrainingProviderError(RuntimeError):
+    """Raised when a RunPod or Hugging Face operation cannot complete."""
+
+
+@dataclass(frozen=True)
+class RunPodSettings:
+    runpod_api_key: str
+    hf_token: str
+    gpu_type: str = "NVIDIA GeForce RTX 4090"
+    docker_image: str = "runpod/pytorch:2.8.0-py3.11-cuda12.8.1-cudnn-devel-ubuntu22.04"
+    cloud_type: str = "SECURE"
+    container_disk_gb: int = 40
+    timeout_seconds: int = 12 * 60 * 60
+    poll_seconds: int = 30
+    weights: str = "yolo26n.pt"
+    epochs: int = 300
+    image_size: int = 640
+    patience: int = 30
+
+    @classmethod
+    def from_environment(cls) -> "RunPodSettings":
+        required = {
+            "RUNPOD_API_KEY": os.getenv("RUNPOD_API_KEY"),
+            "HF_TOKEN": os.getenv("HF_TOKEN"),
+        }
+        missing = [name for name, value in required.items() if not value]
+        if missing:
+            raise TrainingProviderError(f"Missing required environment variables: {', '.join(missing)}")
+        return cls(
+            runpod_api_key=required["RUNPOD_API_KEY"],
+            hf_token=required["HF_TOKEN"],
+            gpu_type=os.getenv("GPU_TYPE", cls.gpu_type),
+            docker_image=os.getenv("RUNPOD_DOCKER_IMAGE", cls.docker_image),
+            cloud_type=os.getenv("RUNPOD_CLOUD_TYPE", cls.cloud_type),
+            container_disk_gb=int(os.getenv("RUNPOD_CONTAINER_DISK_GB", str(cls.container_disk_gb))),
+            timeout_seconds=int(os.getenv("RUNPOD_TRAINING_TIMEOUT_SECONDS", str(cls.timeout_seconds))),
+            poll_seconds=int(os.getenv("RUNPOD_POLL_SECONDS", str(cls.poll_seconds))),
+            weights=os.getenv("YOLO_WEIGHTS", cls.weights),
+            epochs=int(os.getenv("YOLO_EPOCHS", str(cls.epochs))),
+            image_size=int(os.getenv("YOLO_IMAGE_SIZE", str(cls.image_size))),
+            patience=int(os.getenv("YOLO_PATIENCE", str(cls.patience))),
+        )
+
+
+class RunPodTraining:
+    def __init__(self, training_id: str, settings: RunPodSettings):
+        self.training_id = training_id
+        self.settings = settings
+        self.headers = {"Authorization": f"Bearer {settings.runpod_api_key}", "Content-Type": "application/json"}
+        self.api = HfApi(token=settings.hf_token)
+        owner = os.getenv("HF_REPO_OWNER") or self.api.whoami(token=settings.hf_token)["name"]
+        safe_id = training_id.replace("-", "")
+        self.dataset_repo = f"{owner}/annotation-dataset-{safe_id}"
+        self.model_repo = f"{owner}/annotation-model-{safe_id}"
+
+    def _dataset_dir(self) -> Path:
+        path = Path(os.getenv("TRAINING_DATASET_DIR", str(ROOT / "dataset"))).resolve()
+        if not (path / "data.yaml").is_file():
+            raise TrainingProviderError(f"YOLO dataset not found at {path}; expected data.yaml")
+        return path
+
+    def upload_dataset(self) -> None:
+        dataset_dir = self._dataset_dir()
+        self.api.create_repo(self.dataset_repo, repo_type="dataset", private=True, exist_ok=True)
+        self.api.update_repo_settings(self.dataset_repo, repo_type="dataset", private=True)
+        self.api.upload_folder(folder_path=str(dataset_dir), path_in_repo="", repo_id=self.dataset_repo, repo_type="dataset")
+
+    def _startup_script(self) -> str:
+        s = self.settings
+        return f"""#!/bin/bash
+set -euo pipefail
+pip install --upgrade ultralytics huggingface_hub
+python3 - <<'PY'
+import os
+from huggingface_hub import snapshot_download
+snapshot_download(repo_id=\"{self.dataset_repo}\", repo_type=\"dataset\", local_dir=\"/workspace/dataset\", token=os.environ[\"HF_TOKEN\"])
+PY
+python3 - <<'PY'
+from ultralytics import YOLO
+model = YOLO(\"{s.weights}\")
+model.train(data=\"/workspace/dataset/data.yaml\", epochs={s.epochs}, imgsz={s.image_size}, patience={s.patience}, project=\"/workspace/runs\", name=\"{self.training_id}\")
+PY
+python3 - <<'PY'
+import os
+from huggingface_hub import HfApi
+api = HfApi(token=os.environ[\"HF_TOKEN\"])
+api.create_repo(repo_id=\"{self.model_repo}\", private=True, exist_ok=True)
+api.update_repo_settings(repo_id=\"{self.model_repo}\", private=True)
+api.upload_file(path_or_fileobj=\"/workspace/runs/{self.training_id}/weights/best.pt\", path_in_repo=\"best.pt\", repo_id=\"{self.model_repo}\")
+PY
+curl --fail --request POST --url \"https://rest.runpod.io/v1/pods/$RUNPOD_POD_ID/stop\" --header \"Authorization: Bearer $RUNPOD_API_KEY\"
+"""
+
+    def create_pod(self) -> str:
+        payload = {
+            "name": f"annotation-training-{self.training_id}",
+            "imageName": self.settings.docker_image,
+            "gpuTypeIds": [self.settings.gpu_type],
+            "gpuCount": 1,
+            "cloudType": self.settings.cloud_type,
+            "containerDiskInGb": self.settings.container_disk_gb,
+            "volumeInGb": 0,
+            "dockerEntrypoint": ["bash", "-c", self._startup_script()],
+            "env": {"HF_TOKEN": self.settings.hf_token, "RUNPOD_API_KEY": self.settings.runpod_api_key},
+        }
+        response = requests.post("https://rest.runpod.io/v1/pods", headers=self.headers, json=payload, timeout=60)
+        if response.status_code != 201:
+            raise TrainingProviderError(f"RunPod pod creation failed ({response.status_code}): {response.text}")
+        return response.json()["id"]
+
+    def wait_for_completion(self, pod_id: str) -> None:
+        deadline = time.monotonic() + self.settings.timeout_seconds
+        while time.monotonic() < deadline:
+            response = requests.get(f"https://rest.runpod.io/v1/pods/{pod_id}", headers=self.headers, timeout=30)
+            response.raise_for_status()
+            pod_status = response.json().get("desiredStatus")
+            if pod_status in {"EXITED", "TERMINATED"}:
+                return
+            time.sleep(self.settings.poll_seconds)
+        raise TrainingProviderError(f"RunPod training timed out after {self.settings.timeout_seconds} seconds")
+
+    def terminate_pod(self, pod_id: str) -> None:
+        response = requests.delete(f"https://rest.runpod.io/v1/pods/{pod_id}", headers=self.headers, timeout=30)
+        if response.status_code not in {200, 204, 404}:
+            raise TrainingProviderError(f"RunPod pod termination failed ({response.status_code}): {response.text}")
+
+    def run(self) -> str:
+        self.upload_dataset()
+        pod_id = self.create_pod()
+        try:
+            self.wait_for_completion(pod_id)
+        finally:
+            self.terminate_pod(pod_id)
+        return self.model_repo
