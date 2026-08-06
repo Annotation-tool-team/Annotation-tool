@@ -47,6 +47,7 @@ def export_project(project_id: str, background_tasks: BackgroundTasks):
 
 @router.post("/projects/{project_id}/trainings", response_model=TrainingRun, status_code=202, tags=["training"])
 def start_training(project_id: str):
+    classification_results: list[TrainingRun] = []
     with db() as con:
         one(con, "SELECT * FROM projects WHERE id = ?", (project_id,), "Project")
         active = con.execute(
@@ -68,7 +69,45 @@ def start_training(project_id: str):
             "INSERT INTO jobs (id, project_id, kind, status, created_at, export_id) VALUES (?, ?, ?, ?, ?, ?)",
             (result.id, project_id, "training", result.status, result.created_at, result.export_id),
         )
+
+        # Attribute classifiers are independent from the detection model.  Queue
+        # only datasets with examples for every value in both splits, so a sparse
+        # attribute never prevents the main detection training from starting.
+        manifest_path = EXPORT_DIR / export["id"] / "manifest.json"
+        if manifest_path.is_file():
+            entries = json.loads(manifest_path.read_text(encoding="utf-8")).get("classification", [])
+            for entry in entries:
+                class_counts = entry.get("classCounts", {})
+                is_ready = all(
+                    count > 0
+                    for split in ("train", "validation")
+                    for count in class_counts.get(split, {}).values()
+                )
+                if not is_ready:
+                    continue
+                active_classification = con.execute(
+                    "SELECT id FROM jobs WHERE project_id = ? AND kind = 'classification_training' "
+                    "AND attribute_id = ? AND status IN ('queued', 'running')",
+                    (project_id, entry["attributeId"]),
+                ).fetchone()
+                if active_classification:
+                    continue
+                classification_dataset_path(export["id"], entry["attributeId"])
+                classification = TrainingRun(
+                    id=uid(), project_id=project_id, export_id=export["id"],
+                    attribute_id=entry["attributeId"], training_type="classification",
+                    status="queued", created_at=now(),
+                )
+                con.execute(
+                    "INSERT INTO jobs (id, project_id, kind, status, created_at, export_id, attribute_id) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (classification.id, project_id, "classification_training", classification.status,
+                     classification.created_at, classification.export_id, classification.attribute_id),
+                )
+                classification_results.append(classification)
     run_training.apply_async(args=[result.id], task_id=result.id)
+    for classification in classification_results:
+        run_classification_training.apply_async(args=[classification.id], task_id=classification.id)
     return result
 
 
