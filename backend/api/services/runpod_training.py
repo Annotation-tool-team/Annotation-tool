@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import time
+import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -72,15 +73,20 @@ class RunPodTraining:
         self.api = HfApi(token=settings.hf_token)
         owner = os.getenv("HF_REPO_OWNER") or self.api.whoami(
             token=settings.hf_token)["name"]
-        safe_training_id = training_id.replace("-", "")
-        safe_project_id = project_id.replace("-", "")
+        safe_training_id = self._short_repo_id(training_id)
+        safe_project_id = self._short_repo_id(project_id)
         if attribute_id:
-            safe_attribute_id = attribute_id.replace("-", "")
-            self.dataset_repo = f"{owner}/annotation-classification-dataset-{safe_project_id}-{safe_attribute_id}"
-            self.model_repo = f"{owner}/annotation-classification-model-{safe_attribute_id}-{safe_training_id}"
+            safe_attribute_id = self._short_repo_id(attribute_id)
+            self.dataset_repo = f"{owner}/annotation-cls-ds-{safe_project_id}-{safe_attribute_id}"
+            self.model_repo = f"{owner}/annotation-cls-model-{safe_attribute_id}-{safe_training_id}"
         else:
             self.dataset_repo = f"{owner}/annotation-dataset-{safe_project_id}"
             self.model_repo = f"{owner}/annotation-model-{safe_training_id}"
+
+    @staticmethod
+    def _short_repo_id(value: str) -> str:
+        """Return a stable, Hugging Face-safe identifier that fits repo limits."""
+        return hashlib.sha256(value.encode("utf-8")).hexdigest()[:12]
 
     def _dataset_dir(self) -> Path:
         if self.attribute_id:
@@ -130,6 +136,25 @@ try:
         local_dir=\"/workspace/dataset\",
         token=os.environ[\"HF_TOKEN\"],
     )
+    if not {bool(self.attribute_id)!r}:
+        # Normalize exports created before the absolute dataset path fix.  This
+        # also prevents a leading slash in train/val from escaping the dataset.
+        config_path = Path(\"/workspace/dataset/data.yaml\")
+        config_lines = config_path.read_text(encoding=\"utf-8\").splitlines()
+        normalized = []
+        seen_path = False
+        for line in config_lines:
+            key, separator, value = line.partition(\":\")
+            if separator and key.strip() == \"path\":
+                normalized.append(\"path: /workspace/dataset\")
+                seen_path = True
+            elif separator and key.strip() in {{\"train\", \"val\", \"validation\"}}:
+                normalized.append(key + \": \" + value.strip().lstrip(\"/\"))
+            else:
+                normalized.append(line)
+        if not seen_path:
+            normalized.insert(0, \"path: /workspace/dataset\")
+        config_path.write_text(\"\\n\".join(normalized) + \"\\n\", encoding=\"utf-8\")
     model = YOLO(\"{weights}\")
     model.train(
         data=\"{dataset_argument}\",
