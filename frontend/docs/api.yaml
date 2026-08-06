@@ -1,0 +1,678 @@
+openapi: 3.0.3
+info:
+  title: Inventory Annotation Tool API
+  description: >
+    API for annotating video game inventory screenshots and triggering
+    downstream model training. The frontend stays intentionally simple:
+    it only manages classes, attributes, images, and annotations, and
+    triggers export/training without exposing any ML configuration.
+  version: 0.2.0
+
+servers:
+  - url: /api/v1
+
+tags:
+  - name: projects
+  - name: classes
+  - name: attributes
+  - name: images
+  - name: annotations
+  - name: export
+  - name: training
+
+paths:
+  # ---------------------------------------------------------------
+  # PROJECTS
+  # ---------------------------------------------------------------
+  /projects:
+    get:
+      tags: [projects]
+      summary: List projects
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Project"
+    post:
+      tags: [projects]
+      summary: Create a project
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+
+  /projects/{projectId}:
+    get:
+      tags: [projects]
+      summary: Get a project
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+
+  # ---------------------------------------------------------------
+  # CLASSES
+  # ---------------------------------------------------------------
+  /projects/{projectId}/classes:
+    get:
+      tags: [classes]
+      summary: List classes defined for a project
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Class"
+    post:
+      tags: [classes]
+      summary: Create a class
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ClassCreate"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Class"
+
+  /classes/{classId}:
+    patch:
+      tags: [classes]
+      summary: Update a class (name or method)
+      parameters:
+        - $ref: "#/components/parameters/ClassId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ClassCreate"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Class"
+    delete:
+      tags: [classes]
+      summary: Delete a class
+      parameters:
+        - $ref: "#/components/parameters/ClassId"
+      responses:
+        "204":
+          description: Deleted
+
+  # ---------------------------------------------------------------
+  # ATTRIBUTES (project-level, reusable across classes/annotations)
+  # ---------------------------------------------------------------
+  /projects/{projectId}/attributes:
+    get:
+      tags: [attributes]
+      summary: List attributes defined for a project
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Attribute"
+    post:
+      tags: [attributes]
+      summary: Create an attribute
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AttributeCreate"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Attribute"
+
+  /attributes/{attributeId}:
+    patch:
+      tags: [attributes]
+      summary: Update an attribute (name or possible values)
+      parameters:
+        - $ref: "#/components/parameters/AttributeId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AttributeCreate"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Attribute"
+    delete:
+      tags: [attributes]
+      summary: Delete an attribute
+      parameters:
+        - $ref: "#/components/parameters/AttributeId"
+      responses:
+        "204":
+          description: Deleted
+
+  # ---------------------------------------------------------------
+  # IMAGES
+  # ---------------------------------------------------------------
+  /projects/{projectId}/images:
+    get:
+      tags: [images]
+      summary: List images in a project
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [unannotated, in_progress, annotated]
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            default: 50
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total:
+                    type: integer
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Image"
+    post:
+      tags: [images]
+      summary: Upload one or more images
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                files:
+                  type: array
+                  items:
+                    type: string
+                    format: binary
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Image"
+
+  /images/{imageId}:
+    get:
+      tags: [images]
+      summary: Get image metadata + its annotations
+      parameters:
+        - $ref: "#/components/parameters/ImageId"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImageWithAnnotations"
+    delete:
+      tags: [images]
+      summary: Delete an image
+      parameters:
+        - $ref: "#/components/parameters/ImageId"
+      responses:
+        "204":
+          description: Deleted
+
+  # ---------------------------------------------------------------
+  # ANNOTATIONS
+  # ---------------------------------------------------------------
+  /images/{imageId}/annotations:
+    get:
+      tags: [annotations]
+      summary: List annotations for an image
+      parameters:
+        - $ref: "#/components/parameters/ImageId"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Annotation"
+    post:
+      tags: [annotations]
+      summary: Create an annotation on an image
+      parameters:
+        - $ref: "#/components/parameters/ImageId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AnnotationCreate"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Annotation"
+
+  /annotations/{annotationId}:
+    patch:
+      tags: [annotations]
+      summary: Update an annotation (bbox, class, attributes)
+      parameters:
+        - $ref: "#/components/parameters/AnnotationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AnnotationCreate"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Annotation"
+    delete:
+      tags: [annotations]
+      summary: Delete an annotation
+      parameters:
+        - $ref: "#/components/parameters/AnnotationId"
+      responses:
+        "204":
+          description: Deleted
+
+  # ---------------------------------------------------------------
+  # EXPORT — no format/split choices exposed, backend handles it all
+  # ---------------------------------------------------------------
+  /projects/{projectId}/export:
+    post:
+      tags: [export]
+      summary: Export the annotated dataset (no parameters needed)
+      description: >
+        Triggers a backend export of all annotations in the simple flat
+        JSON structure (see AnnotationExport). The backend is solely
+        responsible for converting this into whatever formats the
+        detection/OCR/classification training pipelines need.
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "202":
+          description: Export accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+
+  # ---------------------------------------------------------------
+  # TRAINING — minimal surface: launch, poll status. No config, no
+  # download (the trained model flows elsewhere in the architecture).
+  # ---------------------------------------------------------------
+  /projects/{projectId}/trainings:
+    post:
+      tags: [training]
+      summary: Launch training (no configuration needed)
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "202":
+          description: Training accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TrainingRun"
+    get:
+      tags: [training]
+      summary: List training runs for a project
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TrainingRun"
+
+  /trainings/{trainingId}:
+    get:
+      tags: [training]
+      summary: Get training run status (queued / running / completed / failed)
+      parameters:
+        - $ref: "#/components/parameters/TrainingId"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TrainingRun"
+
+components:
+  parameters:
+    ProjectId:
+      name: projectId
+      in: path
+      required: true
+      schema:
+        type: string
+    ClassId:
+      name: classId
+      in: path
+      required: true
+      schema:
+        type: string
+    AttributeId:
+      name: attributeId
+      in: path
+      required: true
+      schema:
+        type: string
+    ImageId:
+      name: imageId
+      in: path
+      required: true
+      schema:
+        type: string
+    AnnotationId:
+      name: annotationId
+      in: path
+      required: true
+      schema:
+        type: string
+    TrainingId:
+      name: trainingId
+      in: path
+      required: true
+      schema:
+        type: string
+
+  schemas:
+    Method:
+      type: string
+      enum: [ocr, recognition]
+      description: Extraction method associated with a class
+
+    Project:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    Class:
+      type: object
+      properties:
+        id:
+          type: string
+        projectId:
+          type: string
+        name:
+          type: string
+        method:
+          $ref: "#/components/schemas/Method"
+
+    ClassCreate:
+      type: object
+      required: [name, method]
+      properties:
+        name:
+          type: string
+        method:
+          $ref: "#/components/schemas/Method"
+
+    # Attributes are project-level and independent of any class — they
+    # describe a state/variant of the detected object or zone itself.
+    Attribute:
+      type: object
+      properties:
+        id:
+          type: string
+        projectId:
+          type: string
+        name:
+          type: string
+        values:
+          type: array
+          items:
+            type: string
+          description: "Possible states, e.g. [\"available\", \"owned\"]"
+
+    AttributeCreate:
+      type: object
+      required: [name, values]
+      properties:
+        name:
+          type: string
+        values:
+          type: array
+          items:
+            type: string
+          minItems: 1
+
+    Image:
+      type: object
+      properties:
+        id:
+          type: string
+        projectId:
+          type: string
+        url:
+          type: string
+        width:
+          type: integer
+        height:
+          type: integer
+        status:
+          type: string
+          enum: [unannotated, in_progress, annotated]
+
+    ImageWithAnnotations:
+      allOf:
+        - $ref: "#/components/schemas/Image"
+        - type: object
+          properties:
+            annotations:
+              type: array
+              items:
+                $ref: "#/components/schemas/Annotation"
+
+    AttributeValue:
+      type: object
+      required: [attributeId, value]
+      properties:
+        attributeId:
+          type: string
+        value:
+          type: string
+          description: Must be one of the attribute's declared values
+
+    # Deliberately minimal: bbox + class + optional attributes.
+    # No "label"/"text" field — recognized values (OCR text, predicted
+    # class) are produced downstream by the training/inference system,
+    # never entered by the annotator.
+    Annotation:
+      type: object
+      properties:
+        id:
+          type: string
+        imageId:
+          type: string
+        classId:
+          type: string
+        bbox:
+          $ref: "#/components/schemas/BBox"
+        attributes:
+          type: array
+          items:
+            $ref: "#/components/schemas/AttributeValue"
+        createdBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    AnnotationCreate:
+      type: object
+      required: [classId, bbox]
+      properties:
+        classId:
+          type: string
+        bbox:
+          $ref: "#/components/schemas/BBox"
+        attributes:
+          type: array
+          items:
+            $ref: "#/components/schemas/AttributeValue"
+
+    BBox:
+      type: object
+      required: [x, y, width, height]
+      properties:
+        x:
+          type: number
+        y:
+          type: number
+        width:
+          type: number
+        height:
+          type: number
+
+    # This is the flat JSON structure sent to the backend on export —
+    # one object per image, listing its annotations. No format choice,
+    # no split ratios: the backend derives whatever it needs from this.
+    AnnotationExport:
+      type: object
+      properties:
+        image:
+          type: string
+        width:
+          type: integer
+        height:
+          type: integer
+        annotations:
+          type: array
+          items:
+            type: object
+            properties:
+              class:
+                type: string
+              method:
+                $ref: "#/components/schemas/Method"
+                description: Extraction method associated with the annotation class
+              bbox:
+                type: array
+                items:
+                  type: number
+                minItems: 4
+                maxItems: 4
+              attributes:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    name:
+                      type: string
+                    value:
+                      type: string
+
+    Job:
+      type: object
+      properties:
+        id:
+          type: string
+        status:
+          type: string
+          enum: [queued, running, completed, failed]
+
+    # No architecture, hyperparameters, or model download URL exposed —
+    # the frontend only ever needs to know where things stand.
+    TrainingRun:
+      type: object
+      properties:
+        id:
+          type: string
+        projectId:
+          type: string
+        status:
+          type: string
+          enum: [queued, running, completed, failed]
+        createdAt:
+          type: string
+          format: date-time
