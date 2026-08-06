@@ -38,7 +38,7 @@ NEXT_PUBLIC_USE_MOCKS=false
 - Görseller `multipart/form-data` içindeki tekrarlanan `files` alanıyla yüklenir.
 - Backend’in döndürdüğü `/uploads/...` adresleri API origin’iyle birleştirilir.
 - Bounding-box değerleri görselin gerçek `width` ve `height` değerlerine göre piksel olarak gönderilir.
-- Mevcut backend annotation isteklerinde `class_id` ve `attribute_id` beklediği için camelCase UI modeli API istemcisinde tek noktadan snake_case gövdeye dönüştürülür.
+- Annotation istekleri OpenAPI sözleşmesindeki camelCase `classId` ve `attributeId` alanlarını kullanır.
 - Bir sınıf veya özellik etikette kullanılıyorsa backend’in `409` cevabı kullanıcıya gösterilir.
 - Dışa aktarma ve eğitim, parametresiz proje endpoint’leri üzerinden başlatılır.
 
@@ -52,8 +52,4 @@ NEXT_PUBLIC_USE_MOCKS=false
 - `app/components/ProjectSettings.tsx`: sınıf ve özellik CRUD
 - `tests`: server-render ve frontend/backend sözleşme kontrolleri
 
-Frontend geliştirmeleri `frontend` branch’inde tutulur. Backend veya training branch’leri ekip kararı olmadan merge edilmez.
-
-## Bilinen backend uyumsuzluğu
-
-Mevcut backend, annotation özelliklerini veritabanına `attributeId` olarak yazıyor fakat okurken `attribute_id` olarak doğruluyor. Bu nedenle annotation içeren bir görselde `GET /images/{imageId}` ve annotation listeleme uçları `500` dönebiliyor. Frontend istek gövdeleri mevcut backend ile uyumludur; kayıtlı etiketlerin yeniden yüklenebilmesi için bu serileştirme sorunu backend tarafında giderilmelidir.
+Yeni geliştirmeler ayrı feature branch’lerinde hazırlanır; test ve ekip incelemesinden sonra `main` dalına alınır.

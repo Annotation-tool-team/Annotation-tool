@@ -18,17 +18,6 @@ type AnnotationPayload = {
   attributes?: Annotation["attributes"];
 };
 
-function serializeAnnotationPayload(payload: AnnotationPayload) {
-  return {
-    class_id: payload.classId,
-    bbox: payload.bbox,
-    attributes: (payload.attributes ?? []).map((attribute) => ({
-      attribute_id: attribute.attributeId,
-      value: attribute.value,
-    })),
-  };
-}
-
 export class ApiError extends Error {
   constructor(
     public readonly status: number,
@@ -131,12 +120,12 @@ export const api = {
     create: (imageId: string, payload: AnnotationPayload) =>
       request<Annotation>(`/images/${imageId}/annotations`, {
         method: "POST",
-        body: JSON.stringify(serializeAnnotationPayload(payload)),
+        body: JSON.stringify(payload),
       }),
     update: (annotationId: string, payload: AnnotationPayload) =>
       request<Annotation>(`/annotations/${annotationId}`, {
         method: "PATCH",
-        body: JSON.stringify(serializeAnnotationPayload(payload)),
+        body: JSON.stringify(payload),
       }),
     remove: (annotationId: string) =>
       request<void>(`/annotations/${annotationId}`, { method: "DELETE" }),

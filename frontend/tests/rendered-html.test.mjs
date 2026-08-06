@@ -42,8 +42,7 @@ test("keeps frontend routes aligned with the FastAPI implementation", async () =
   assert.match(client, /`\/projects\/\$\{projectId\}\/images\?\$\{params\}`/);
   assert.match(client, /body\.append\("files", file\)/);
   assert.match(client, /new URL\(path, apiUrl\.origin\)/);
-  assert.match(client, /class_id: payload\.classId/);
-  assert.match(client, /attribute_id: attribute\.attributeId/);
+  assert.match(client, /JSON\.stringify\(payload\)/);
   assert.match(workspace, /pointFromEvent/);
   assert.match(workspace, /currentImage\.width/);
   assert.match(workspace, /currentImage\.height/);

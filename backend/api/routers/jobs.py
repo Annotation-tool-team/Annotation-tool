@@ -58,7 +58,12 @@ def start_training(project_id: str):
             "INSERT INTO jobs (id, project_id, kind, status, created_at) VALUES (?, ?, ?, ?, ?)",
             (result.id, project_id, "training", result.status, result.created_at),
         )
-    run_training.apply_async(args=[result.id], task_id=result.id)
+    try:
+        run_training.apply_async(args=[result.id], task_id=result.id)
+    except Exception as exc:
+        with db() as con:
+            con.execute("UPDATE jobs SET status = 'failed' WHERE id = ?", (result.id,))
+        raise HTTPException(503, "Training queue is unavailable") from exc
     return result
 
 

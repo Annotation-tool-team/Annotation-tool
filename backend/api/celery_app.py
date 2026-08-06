@@ -9,8 +9,10 @@ from .config import ROOT
 
 load_dotenv(ROOT / ".env")
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
+BROKER_URL = os.getenv("CELERY_BROKER_URL", REDIS_URL)
+RESULT_BACKEND = os.getenv("CELERY_RESULT_BACKEND", REDIS_URL)
 
-celery_app = Celery("annotation_tool", broker=REDIS_URL, backend=REDIS_URL)
+celery_app = Celery("annotation_tool", broker=BROKER_URL, backend=RESULT_BACKEND)
 celery_app.conf.update(
     task_track_started=True,
     # A worker crash redelivers the task. The persisted pod_id then makes the
